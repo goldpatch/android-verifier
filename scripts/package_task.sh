@@ -35,11 +35,14 @@ verifier_image=$(image verifier.environment)
 # present so the Dockerfiles' COPY works.
 seed=${M2_SEED:-$HOME/.m2/repository/org/robolectric}
 m2seed() { mkdir -p "$1"; if [[ -d $seed ]]; then mkdir -p "$1/org" && cp -R "$seed" "$1/org/robolectric"; fi; }
+# Optional Gradle cache seed (GRADLE_SEED=<dir with caches/ and wrapper/>) for both images; empty otherwise.
+gradleseed() { mkdir -p "$1"; if [[ -n ${GRADLE_SEED:-} && -d $GRADLE_SEED/caches ]]; then cp -R "$GRADLE_SEED/." "$1/"; fi; }
 
 # Agent environment: start repo (single sanitized commit).
 env=$out/env
 cp "$src/environment/Dockerfile" "$env/"
 m2seed "$env/m2seed"
+gradleseed "$env/gradle-seed"
 git clone -q "$work/repo" "$env/repo"
 git -C "$env/repo" remote remove origin
 # The clone's reflog records the packager's name, email and local path.
@@ -75,9 +78,7 @@ for rel in files:
 print(f"original: {len(files)} files")
 EOF
 m2seed "$ver/m2seed"
-# Optional Gradle cache seed (GRADLE_SEED=<dir with caches/ and wrapper/>); empty otherwise.
-mkdir -p "$ver/gradle-seed"
-if [[ -n ${GRADLE_SEED:-} && -d $GRADLE_SEED/caches ]]; then cp -R "$GRADLE_SEED/." "$ver/gradle-seed/"; fi
+gradleseed "$ver/gradle-seed"
 mkdir -p "$ver/warm"
 for v in $(python3 -c "import sys; sys.path.insert(0, '$src/corpus'); import make_variant as m; print(' '.join(n for n, (_, e, _) in m.VARIANTS.items() if e == 'pass'))"); do
   [[ -d $work/variants/$v ]] || python3 "$src/corpus/make_variant.py" "$v" --repo "$work/repo" --oracle "$work/oracle" --out "$work/variants/$v"
