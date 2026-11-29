@@ -1,0 +1,27 @@
+[project]
+name = "android-verifier"
+version = "0.1.0"
+description = "Deterministic verifier for long-horizon Android coding tasks: protected tests, hidden tests, anti-tampering gates, binary reward"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.9"
+dependencies = []
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.urls]
+Homepage = "https://github.com/goldpatch/android-verifier"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["grader*"]
+
+[tool.setuptools.package-data]
+grader = ["gradle/*.gradle"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

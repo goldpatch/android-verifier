@@ -1,0 +1,48 @@
+schema_version = "1.4"
+# The agent's repo, minus build outputs, is carried into the separate verifier at /app.
+artifacts = [{ source = "/app", exclude = ["build", ".gradle", ".kotlin"] }]
+
+[task]
+name = "goldpatch/notes-room-flag"
+description = "Worked example: move a small notes app's SQLiteOpenHelper storage to Room behind a feature flag, on the same file, upgrading every past schema version without losing data."
+keywords = ["android", "room", "sqlite", "migration", "feature-flag", "example"]
+
+[metadata]
+category = "data-layer-migration"
+difficulty = "easy"
+horizon = "short"
+reward = "binary"
+grading_mode = "jvm"
+family = "sqlite-to-room"
+note = "Public worked example. Its hidden tests are in this repository, so it measures nothing."
+
+[environment]
+docker_image = "goldpatch/notes-room-flag-env:0.1"
+workdir = "/app"
+cpus = 4
+memory_mb = 8192
+storage_mb = 20480
+build_timeout_sec = 3600
+
+[agent]
+timeout_sec = 3600
+network_mode = "allowlist"
+allowed_hosts = [
+  "repo.maven.apache.org", "repo1.maven.org", "dl.google.com", "maven.google.com",
+  "plugins.gradle.org", "plugins-artifacts.gradle.org", "services.gradle.org",
+]
+
+[verifier]
+timeout_sec = 1800
+environment_mode = "separate"
+network_mode = "allowlist"
+allowed_hosts = [
+  "repo.maven.apache.org", "repo1.maven.org", "dl.google.com", "maven.google.com",
+  "plugins.gradle.org", "plugins-artifacts.gradle.org", "services.gradle.org",
+]
+
+[verifier.environment]
+docker_image = "goldpatch/notes-room-flag-verifier:0.1"
+cpus = 4
+memory_mb = 8192
+storage_mb = 20480

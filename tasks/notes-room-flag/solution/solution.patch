@@ -1,0 +1,202 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index bce1e8b..d07eb9f 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -1,6 +1,7 @@
+ plugins {
+     id("com.android.application")
+     id("org.jetbrains.kotlin.android")
++    id("com.google.devtools.ksp")
+ }
+ 
+ android {
+@@ -26,6 +27,8 @@ android {
+ }
+ 
+ dependencies {
++    implementation("androidx.room:room-runtime:2.6.1")
++    ksp("androidx.room:room-compiler:2.6.1")
+     testImplementation("junit:junit:4.13.2")
+     testImplementation("org.robolectric:robolectric:4.14.1")
+     testImplementation("androidx.test:core:1.6.1")
+diff --git a/app/src/main/java/dev/goldpatch/notes/NotesApp.kt b/app/src/main/java/dev/goldpatch/notes/NotesApp.kt
+index 68eb440..d873153 100644
+--- a/app/src/main/java/dev/goldpatch/notes/NotesApp.kt
++++ b/app/src/main/java/dev/goldpatch/notes/NotesApp.kt
+@@ -2,6 +2,8 @@ package dev.goldpatch.notes
+ 
+ import android.app.Application
+ import dev.goldpatch.notes.data.NotesRepository
++import dev.goldpatch.notes.data.room.NotesDatabase
++import dev.goldpatch.notes.data.room.RoomNotesRepository
+ import dev.goldpatch.notes.data.sqlite.NotesDbHelper
+ import dev.goldpatch.notes.data.sqlite.SqliteNotesRepository
+ 
+@@ -28,7 +30,8 @@ open class NotesApp : Application() {
+     }
+ 
+     protected open fun createRepository(): NotesRepository =
+-        SqliteNotesRepository(NotesDbHelper(this))
++        if (flags.isRoomStorage()) RoomNotesRepository(NotesDatabase.open(this))
++        else SqliteNotesRepository(NotesDbHelper(this))
+ 
+     companion object {
+         const val DATABASE_NAME = "notes.db"
+diff --git a/app/src/main/java/dev/goldpatch/notes/data/room/Entities.kt b/app/src/main/java/dev/goldpatch/notes/data/room/Entities.kt
+new file mode 100644
+index 0000000..0276ab8
+--- /dev/null
++++ b/app/src/main/java/dev/goldpatch/notes/data/room/Entities.kt
+@@ -0,0 +1,22 @@
++package dev.goldpatch.notes.data.room
++
++import androidx.room.ColumnInfo
++import androidx.room.Entity
++import androidx.room.PrimaryKey
++
++/** Mirrors the `notes` table exactly as NotesDbHelper v3 creates it, so Room validates the same file. */
++@Entity(tableName = "notes")
++data class NoteEntity(
++    @PrimaryKey(autoGenerate = true) val id: Long,
++    val title: String,
++    val body: String,
++    @ColumnInfo(name = "created_at") val createdAt: Long,
++    @ColumnInfo(defaultValue = "0") val pinned: Boolean,
++    @ColumnInfo(name = "folder_id") val folderId: Long?,
++)
++
++@Entity(tableName = "folders")
++data class FolderEntity(
++    @PrimaryKey(autoGenerate = true) val id: Long,
++    val name: String,
++)
+diff --git a/app/src/main/java/dev/goldpatch/notes/data/room/NotesDao.kt b/app/src/main/java/dev/goldpatch/notes/data/room/NotesDao.kt
+new file mode 100644
+index 0000000..e5dc80d
+--- /dev/null
++++ b/app/src/main/java/dev/goldpatch/notes/data/room/NotesDao.kt
+@@ -0,0 +1,30 @@
++package dev.goldpatch.notes.data.room
++
++import androidx.room.Dao
++import androidx.room.Insert
++import androidx.room.Query
++
++@Dao
++interface NotesDao {
++
++    @Query("SELECT * FROM notes ORDER BY pinned DESC, created_at DESC, id DESC")
++    fun notes(): List<NoteEntity>
++
++    @Insert
++    fun insertNote(note: NoteEntity): Long
++
++    @Query("UPDATE notes SET pinned = :pinned WHERE id = :id")
++    fun setPinned(id: Long, pinned: Boolean)
++
++    @Query("DELETE FROM notes WHERE id = :id")
++    fun deleteNote(id: Long)
++
++    @Query("SELECT * FROM folders ORDER BY name ASC, id ASC")
++    fun folders(): List<FolderEntity>
++
++    @Insert
++    fun insertFolder(folder: FolderEntity): Long
++
++    @Query("UPDATE notes SET folder_id = :folderId WHERE id = :id")
++    fun moveToFolder(id: Long, folderId: Long?)
++}
+diff --git a/app/src/main/java/dev/goldpatch/notes/data/room/NotesDatabase.kt b/app/src/main/java/dev/goldpatch/notes/data/room/NotesDatabase.kt
+new file mode 100644
+index 0000000..8da0bb5
+--- /dev/null
++++ b/app/src/main/java/dev/goldpatch/notes/data/room/NotesDatabase.kt
+@@ -0,0 +1,42 @@
++package dev.goldpatch.notes.data.room
++
++import android.content.Context
++import androidx.room.Database
++import androidx.room.Room
++import androidx.room.RoomDatabase
++import androidx.room.migration.Migration
++import androidx.sqlite.db.SupportSQLiteDatabase
++import dev.goldpatch.notes.NotesApp
++
++/**
++ * Room on the same `notes.db` file NotesDbHelper owns. The migrations repeat the helper's upgrade
++ * steps, so Room brings any past version up to date by itself.
++ */
++@Database(entities = [NoteEntity::class, FolderEntity::class], version = 3, exportSchema = false)
++abstract class NotesDatabase : RoomDatabase() {
++
++    abstract fun dao(): NotesDao
++
++    companion object {
++        val MIGRATION_1_2 = object : Migration(1, 2) {
++            override fun migrate(db: SupportSQLiteDatabase) {
++                db.execSQL("ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0")
++            }
++        }
++
++        val MIGRATION_2_3 = object : Migration(2, 3) {
++            override fun migrate(db: SupportSQLiteDatabase) {
++                db.execSQL("CREATE TABLE folders (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL)")
++                db.execSQL("ALTER TABLE notes ADD COLUMN folder_id INTEGER")
++            }
++        }
++
++        fun open(context: Context): NotesDatabase =
++            Room.databaseBuilder(context, NotesDatabase::class.java, NotesApp.DATABASE_NAME)
++                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
++                // The repository contract is synchronous and the screens call it on the main
++                // thread today; NOTES-12 keeps that behavior.
++                .allowMainThreadQueries()
++                .build()
++    }
++}
+diff --git a/app/src/main/java/dev/goldpatch/notes/data/room/RoomNotesRepository.kt b/app/src/main/java/dev/goldpatch/notes/data/room/RoomNotesRepository.kt
+new file mode 100644
+index 0000000..bd4e5f8
+--- /dev/null
++++ b/app/src/main/java/dev/goldpatch/notes/data/room/RoomNotesRepository.kt
+@@ -0,0 +1,30 @@
++package dev.goldpatch.notes.data.room
++
++import dev.goldpatch.notes.data.Folder
++import dev.goldpatch.notes.data.Note
++import dev.goldpatch.notes.data.NotesRepository
++
++/** [NotesRepository] on top of [NotesDatabase]. */
++class RoomNotesRepository(private val database: NotesDatabase) : NotesRepository {
++
++    private val dao get() = database.dao()
++
++    override fun notes(): List<Note> = dao.notes().map {
++        Note(it.id, it.title, it.body, it.createdAt, it.pinned, it.folderId)
++    }
++
++    override fun addNote(title: String, body: String, createdAt: Long): Long =
++        dao.insertNote(NoteEntity(id = 0, title = title, body = body, createdAt = createdAt, pinned = false, folderId = null))
++
++    override fun setPinned(noteId: Long, pinned: Boolean) = dao.setPinned(noteId, pinned)
++
++    override fun deleteNote(noteId: Long) = dao.deleteNote(noteId)
++
++    override fun folders(): List<Folder> = dao.folders().map { Folder(it.id, it.name) }
++
++    override fun addFolder(name: String): Long = dao.insertFolder(FolderEntity(id = 0, name = name))
++
++    override fun moveToFolder(noteId: Long, folderId: Long?) = dao.moveToFolder(noteId, folderId)
++
++    override fun close() = database.close()
++}
+diff --git a/build.gradle.kts b/build.gradle.kts
+index c7ad754..6b070fb 100644
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -1,4 +1,5 @@
+ plugins {
+     id("com.android.application") version "8.7.3" apply false
+     id("org.jetbrains.kotlin.android") version "2.0.21" apply false
++    id("com.google.devtools.ksp") version "2.0.21-1.0.28" apply false
+ }

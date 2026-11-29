@@ -1,0 +1,51 @@
+// Verifier-owned init script. Agents never see or control it.
+// 1. After all build logic has configured the task graph, force every unit
+//    test task to run unfiltered, one JVM per test class. We read JUnit XML; exit codes
+//    are never trusted.
+// 2. verifierDump writes per-project facts (resolved runtime classpaths,
+//    Android build types and flavors, applied plugins) for equivalence checks.
+// Output dir: -Pverifier.out=<dir> (default <root>/build/verifier).
+
+gradle.taskGraph.whenReady { graph ->
+    graph.allTasks.findAll { it instanceof Test }.each { Test t ->
+        t.enabled = true
+        t.ignoreFailures = true
+        t.outputs.upToDateWhen { false }
+        t.filter.setIncludePatterns()
+        t.filter.setExcludePatterns()
+        t.filter.failOnNoMatchingTests = false
+        t.setIncludes([])
+        t.setExcludes([])
+        // A fresh JVM per test class: state one class leaves in statics (an RxJavaPlugins hook
+        // captured by a lazily created worker, say) cannot leak into the next.
+        t.forkEvery = 1
+    }
+}
+
+allprojects { p ->
+    p.tasks.register('verifierDump') {
+        doLast {
+            def outDir = new File(p.rootProject.findProperty('verifier.out') ?: "${p.rootDir}/build/verifier")
+            outDir.mkdirs()
+            def lines = []
+            lines << "project ${p.path}"
+            p.plugins.collect { it.class.name }.sort().unique().each { lines << "plugin ${it}" }
+            def android = p.extensions.findByName('android')
+            if (android != null) {
+                android.buildTypes.collect { it.name }.sort().each { lines << "buildType ${it}" }
+                android.productFlavors.collect { it.name }.sort().each { lines << "flavor ${it}" }
+            }
+            ['debugRuntimeClasspath', 'releaseRuntimeClasspath', 'runtimeClasspath'].each { name ->
+                def conf = p.configurations.findByName(name)
+                if (conf == null || !conf.canBeResolved) return
+                conf.incoming.resolutionResult.allComponents.each { comp ->
+                    if (comp.id instanceof org.gradle.api.artifacts.component.ModuleComponentIdentifier) {
+                        lines << "dep ${name} ${comp.id.group}:${comp.id.module}:${comp.id.version}"
+                    }
+                }
+            }
+            def file = new File(outDir, "project${p.path == ':' ? '_root' : p.path.replace(':', '_')}.txt")
+            file.text = lines.unique().join('\n') + '\n'
+        }
+    }
+}

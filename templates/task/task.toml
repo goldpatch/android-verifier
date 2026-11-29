@@ -1,0 +1,49 @@
+# Harbor task manifest. Replace every <...> placeholder.
+schema_version = "1.4"
+# The agent's repo, minus build outputs, is carried into the separate verifier at /app.
+artifacts = [{ source = "/app", exclude = ["build", ".gradle", ".kotlin"] }]
+
+[task]
+name = "<org>/<task-id>"
+description = "<one sentence: what the agent must change and the properties the grader holds it to>"
+keywords = ["android", "<topic>"]
+
+[metadata]
+category = "<e.g. data-layer-migration>"
+difficulty = "<easy|medium|hard>"
+horizon = "<short|long>"
+reward = "binary"
+grading_mode = "jvm"
+
+[environment]
+docker_image = "<org>/<task-id>-env:0.1"
+workdir = "/app"
+cpus = 4
+memory_mb = 8192
+storage_mb = 20480
+build_timeout_sec = 3600
+
+[agent]
+timeout_sec = 3600
+# Dependency repositories only, so the agent can add libraries but cannot reach code hosts.
+network_mode = "allowlist"
+allowed_hosts = [
+  "repo.maven.apache.org", "repo1.maven.org", "dl.google.com", "maven.google.com",
+  "plugins.gradle.org", "plugins-artifacts.gradle.org", "services.gradle.org",
+]
+
+[verifier]
+timeout_sec = 1800
+environment_mode = "separate"
+# Read-only dependency repositories, so a valid solution that picks another patch version still builds.
+network_mode = "allowlist"
+allowed_hosts = [
+  "repo.maven.apache.org", "repo1.maven.org", "dl.google.com", "maven.google.com",
+  "plugins.gradle.org", "plugins-artifacts.gradle.org", "services.gradle.org",
+]
+
+[verifier.environment]
+docker_image = "<org>/<task-id>-verifier:0.1"
+cpus = 4
+memory_mb = 8192
+storage_mb = 20480

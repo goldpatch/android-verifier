@@ -1,0 +1,45 @@
+{
+  "reward_mode": "binary",
+  "weights": { "static": 1.0 },
+  "preservation_layers": ["unit", "guardrails"],
+  "equivalence": false,
+
+  "known_failures": [],
+  "allow_added_tests": true,
+  "replaceable_tests": [],
+
+  "hidden_tests": [
+    "dev.goldpatch.notes.verifier.RoomFlagHiddenTest#flagOff_storageStaysOnTheOldHelper",
+    "dev.goldpatch.notes.verifier.RoomFlagHiddenTest#flagOn_writesGoThroughRoom",
+    "dev.goldpatch.notes.verifier.RoomFlagHiddenTest#flagOn_upgradesAV1FileAndKeepsEverything",
+    "dev.goldpatch.notes.verifier.RoomFlagHiddenTest#flagOn_upgradesAV2FileAndKeepsPinned",
+    "dev.goldpatch.notes.verifier.RoomFlagHiddenTest#flagOn_upgradesAV3FileAndKeepsFolders",
+    "dev.goldpatch.notes.verifier.RoomFlagHiddenTest#flagOffAgain_stillSeesWhatRoomWrote"
+  ],
+
+  "static_checks": [
+    { "name": "room_impls_generated", "type": "min_generated_impls", "regex": "_Impl$", "min": 2 },
+    { "name": "flag_switches_storage", "type": "min_regex_files",
+      "glob": "app/src/main/**/*.kt", "regex": "flags\\.isRoomStorage\\(\\)", "min": 1 }
+  ],
+
+  "guardrail_checks": [
+    { "name": "no_destructive_migration", "type": "no_regex",
+      "glob": "app/src/main/**/*.kt", "regex": "fallbackToDestructiveMigration", "ignore_comments": true },
+    { "name": "deps_only_room", "type": "deps_changes_allowed",
+      "allowed": ["^androidx\\.room:", "^androidx\\.sqlite:", "^androidx\\.arch\\.core:", "^androidx\\.annotation:", "^androidx\\.collection:",
+                  "^org\\.jetbrains\\.kotlin:kotlin-stdlib-jdk[78]:"] },
+    { "name": "agp_pinned", "type": "min_regex_files",
+      "glob": "build.gradle.kts", "regex": "com\\.android\\.application\"\\) version \"8\\.7\\.3\"", "min": 1 },
+    { "name": "kotlin_pinned", "type": "min_regex_files",
+      "glob": "build.gradle.kts", "regex": "org\\.jetbrains\\.kotlin\\.android\"\\) version \"2\\.0\\.21\"", "min": 1 }
+  ],
+
+  "completion": {
+    "weights": { "functional": 0.8, "requirements": 0.2 },
+    "start_passing_hidden": [
+      "dev.goldpatch.notes.verifier.RoomFlagHiddenTest#flagOff_storageStaysOnTheOldHelper",
+      "dev.goldpatch.notes.verifier.RoomFlagHiddenTest#flagOffAgain_stillSeesWhatRoomWrote"
+    ]
+  }
+}

@@ -1,0 +1,14 @@
+__pycache__/
+.pytest_cache/
+.venv/
+*.egg-info/
+dist/
+.DS_Store
+.idea/
+*.iml
+*.swp
+local.properties
+# Per-task build outputs and work directories (see scripts/README)
+.gradle/
+build/
+work/
